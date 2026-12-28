@@ -126,6 +126,36 @@ export function ConfirmDialog({ title, message, confirmText, danger, onCancel, o
   );
 }
 
+const CUSTOM_PRESETS = [
+  {
+    id: "smms",
+    name: "SM.MS 免费图床（需注册拿 Token）",
+    url: "https://sm.ms/api/v2/upload",
+    field: "smfile",
+    path: "data.url",
+    headers: "Authorization: 你的SM.MS_TOKEN",
+    prefix: "",
+  },
+  {
+    id: "imgur",
+    name: "Imgur（需 Client-ID）",
+    url: "https://api.imgur.com/3/image",
+    field: "image",
+    path: "data.link",
+    headers: "Authorization: Client-ID 你的CLIENT_ID",
+    prefix: "",
+  },
+  {
+    id: "generic",
+    name: "通用（我自己填）",
+    url: "",
+    field: "file",
+    path: "data.url",
+    headers: "",
+    prefix: "",
+  },
+];
+
 export interface SettingsDialogProps {
   settings: AppSettings;
   onClose: () => void;
@@ -139,6 +169,20 @@ export function SettingsDialog({ settings, onClose, onSave, onTest }: SettingsDi
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [ipInfo, setIpInfo] = useState<{ ip: string; distinct: string[]; stable: boolean } | null>(null);
   const [ipBusy, setIpBusy] = useState(false);
+  const [presetId, setPresetId] = useState("generic");
+
+  const applyPreset = (id: string) => {
+    setPresetId(id);
+    const preset = CUSTOM_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    update({
+      customUploadUrl: preset.url,
+      customFieldName: preset.field,
+      customUrlPath: preset.path,
+      customHeaders: preset.headers,
+      customUrlPrefix: preset.prefix,
+    });
+  };
 
   const checkIp = async () => {
     setIpBusy(true);
@@ -280,33 +324,133 @@ export function SettingsDialog({ settings, onClose, onSave, onTest }: SettingsDi
         {form.uploadProvider === "custom" ? (
           <>
             <label className="field">
-              <span>上传地址（POST multipart/form-data）</span>
-              <input
-                value={form.customUploadUrl}
-                spellCheck={false}
-                placeholder="https://your-image-host/upload"
-                onChange={(event) => update({ customUploadUrl: event.target.value })}
-              />
+              <span>常见图床模板（选中后自动填好下面的字段，再改成你自己的值）</span>
+              <select value={presetId} onChange={(event) => applyPreset(event.target.value)}>
+                {CUSTOM_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </select>
             </label>
-            <label className="field">
-              <span>文件字段名</span>
-              <input
-                value={form.customFieldName}
-                spellCheck={false}
-                placeholder="file"
-                onChange={(event) => update({ customFieldName: event.target.value })}
-              />
-            </label>
-            <label className="field">
-              <span>返回 JSON 中的图片地址路径</span>
-              <input
-                value={form.customUrlPath}
-                spellCheck={false}
-                placeholder="data.url"
-                onChange={(event) => update({ customUrlPath: event.target.value })}
-              />
-            </label>
-            <p className="settings-hint">支持任意图床网关，只要返回 JSON 且图片地址是公网可访问的 HTTP(S) 链接。</p>
+            <div className="settings-grid2">
+              <label className="field">
+                <span>上传地址（POST multipart/form-data）</span>
+                <input
+                  value={form.customUploadUrl}
+                  spellCheck={false}
+                  placeholder="https://sm.ms/api/v2/upload"
+                  onChange={(event) => update({ customUploadUrl: event.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>文件字段名</span>
+                <input
+                  value={form.customFieldName}
+                  spellCheck={false}
+                  placeholder="file"
+                  onChange={(event) => update({ customFieldName: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="settings-grid2">
+              <label className="field">
+                <span>返回 JSON 路径（接口直接返回地址就填 text）</span>
+                <input
+                  value={form.customUrlPath}
+                  spellCheck={false}
+                  placeholder="data.url"
+                  onChange={(event) => update({ customUrlPath: event.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>地址前缀（返回相对路径时自动拼接，可选）</span>
+                <input
+                  value={form.customUrlPrefix}
+                  spellCheck={false}
+                  placeholder="https://cdn.example.com"
+                  onChange={(event) => update({ customUrlPrefix: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="settings-grid2">
+              <label className="field">
+                <span>请求头（每行 Key: Value，可选）</span>
+                <textarea
+                  rows={3}
+                  value={form.customHeaders}
+                  spellCheck={false}
+                  placeholder={"Authorization: 你的token"}
+                  onChange={(event) => update({ customHeaders: event.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>附加表单字段（每行 key=value，可选）</span>
+                <textarea
+                  rows={3}
+                  value={form.customFields}
+                  spellCheck={false}
+                  placeholder={"album=blog"}
+                  onChange={(event) => update({ customFields: event.target.value })}
+                />
+              </label>
+            </div>
+            <details className="settings-help" open>
+              <summary>自定义图床怎么配？点这里看完整说明</summary>
+              <div className="help-body">
+                <p>
+                  <b>它是干什么的：</b>点「复制到公众号」时，MDMaster 会把文档里引用的本地图片逐张 POST 到你的图床，把
+                  HTML 中的地址换成返回的公网地址，再写入剪贴板。这样粘进微信编辑器图片能正常显示，而且
+                  <b>不需要公众号的 access_token 和 IP 白名单</b>，公网 IP 会变也不受影响。
+                </p>
+                <p>
+                  <b>每个字段怎么填：</b>
+                </p>
+                <ul>
+                  <li>
+                    <b>上传地址</b>：接收 multipart/form-data 的 POST 接口，例如 <code>https://sm.ms/api/v2/upload</code>
+                  </li>
+                  <li>
+                    <b>文件字段名</b>：接口用来收图片的字段名。SM.MS 是 <code>smfile</code>，Imgur 是 <code>image</code>，多数自建接口是 <code>file</code>
+                  </li>
+                  <li>
+                    <b>返回 JSON 路径</b>：从响应 JSON 取地址的路径，用点号分隔，例如 <code>data.url</code>；接口直接返回纯文本地址就填 <code>text</code>
+                  </li>
+                  <li>
+                    <b>地址前缀</b>：图床只返回相对路径（如 <code>/2026/11/a.png</code>）时填域名，自动拼成完整地址
+                  </li>
+                  <li>
+                    <b>请求头</b>：需要鉴权的图床在这里写，每行一条，例如 <code>Authorization: 你的token</code> 或 <code>Authorization: Client-ID xxx</code>
+                  </li>
+                  <li>
+                    <b>附加表单字段</b>：接口还要求别的参数时写在这里，每行 <code>key=value</code>，例如 <code>album=blog</code>
+                  </li>
+                </ul>
+                <p>
+                  <b>怎么确认配好了：</b>点左下角「测试上传」，它会真的传一张 1×1 的图片；成功会直接显示公网地址，失败会带 HTTP 状态码和接口返回内容。
+                </p>
+                <p>
+                  <b>常见报错对照：</b>
+                </p>
+                <ul>
+                  <li>
+                    <code>401 / 403</code>：鉴权头不对或 Token 过期
+                  </li>
+                  <li>
+                    <code>400</code>：文件字段名不对，或缺必填参数
+                  </li>
+                  <li>
+                    <b>返回的不是 JSON</b>：接口返回了 HTML，多半地址写错或需要登录；若接口直接返回 URL，把路径改成 <code>text</code>
+                  </li>
+                  <li>
+                    <b>不是公网 URL</b>：图床返回的是相对路径，把「地址前缀」填上
+                  </li>
+                </ul>
+                <p>
+                  <b>对象存储怎么接：</b>阿里云 OSS、腾讯云 COS、七牛这类需要签名的存储，建议在前面挂一个能直接收 multipart 的小网关（或云函数），把上传交给它，返回 JSON 里的公网地址即可。
+                </p>
+              </div>
+            </details>
           </>
         ) : null}
 

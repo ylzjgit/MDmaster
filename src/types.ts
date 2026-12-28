@@ -28,6 +28,7 @@ export interface AppInfo {
   smokeRoot?: string;
   smokeFile?: string;
   root?: string;
+  initialFile?: string | null;
 }
 
 export interface AppSettings {
@@ -38,6 +39,9 @@ export interface AppSettings {
   customUploadUrl: string;
   customFieldName: string;
   customUrlPath: string;
+  customHeaders: string;
+  customFields: string;
+  customUrlPrefix: string;
   githubOwner: string;
   githubRepo: string;
   githubBranch: string;

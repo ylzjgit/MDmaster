@@ -32,6 +32,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   customUploadUrl: "",
   customFieldName: "file",
   customUrlPath: "data.url",
+  customHeaders: "",
+  customFields: "",
+  customUrlPrefix: "",
   githubOwner: "",
   githubRepo: "",
   githubBranch: "main",
@@ -197,7 +200,7 @@ export default function App() {
   }, []);
 
   const openPath = useCallback(
-    async (path: string) => {
+    async (path: string, autoOpenFirst = true) => {
       try {
         const payload = await bridge.workspace.load(path);
         setRoot(payload.root);
@@ -206,7 +209,7 @@ export default function App() {
         setActivePath(null);
         setExpanded(topLevelDirState(payload.tree));
         rememberRoot(payload.root);
-        const first = flattenFiles(payload.tree).find((entry) => entry.markdown);
+        const first = autoOpenFirst ? flattenFiles(payload.tree).find((entry) => entry.markdown) : undefined;
         if (first) {
           const file = await bridge.fs.read(first.path);
           setTabs([{ path: file.path, name: first.name, content: file.content, savedContent: file.content }]);
@@ -278,6 +281,31 @@ export default function App() {
       }
     },
     [showToast]
+  );
+
+  /* 双击 .md 文件 / 命令行带文件启动：把所在目录当工作区，再打开该文件 */
+  const openExternalFile = useCallback(
+    async (filePath: string) => {
+      const current = (rootRef.current ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+      const target = filePath.replace(/\\/g, "/");
+      const inside = current.length > 0 && target.toLowerCase().startsWith(current.toLowerCase() + "/");
+      if (!inside) {
+        const dir = filePath.replace(/[\\/][^\\/]+$/, "");
+        if (!dir) return;
+        // 切换工作区会清空标签，先把未保存的改动落盘
+        for (const tab of tabsRef.current) {
+          if (tab.content === tab.savedContent) continue;
+          try {
+            await bridge.fs.write(tab.path, tab.content);
+          } catch {
+            /* 忽略，尽量保存 */
+          }
+        }
+        if (!(await openPath(dir, false))) return;
+      }
+      await openFile(filePath);
+    },
+    [openFile, openPath]
   );
 
   const saveNow = useCallback(
@@ -735,13 +763,22 @@ export default function App() {
         if (info.smokeFile) await openFile(info.smokeFile);
         return;
       }
+      if (info.initialFile) {
+        await openExternalFile(info.initialFile);
+        return;
+      }
       const last = loadString("lastRoot", "");
       if (last) await openPath(last);
     })();
     return () => {
       alive = false;
     };
-  }, [openPath, openFile]);
+  }, [openPath, openFile, openExternalFile]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    return bridge.onOpenFile((filePath) => void openExternalFile(filePath));
+  }, [openExternalFile]);
 
   useEffect(() => {
     if (!isDesktop) return;

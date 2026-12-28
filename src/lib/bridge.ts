@@ -42,6 +42,7 @@ export interface MdMasterBridge {
   onFlushRequest?: (callback: () => void) => () => void;
   flushDone?: () => void;
   onWorkspaceChanged: (callback: (payload: { file: string }) => void) => () => void;
+  onOpenFile: (callback: (filePath: string) => void) => () => void;
 }
 
 declare global {
@@ -134,6 +135,9 @@ function createMemoryBridge(): MdMasterBridge {
         customUploadUrl: "",
         customFieldName: "file",
         customUrlPath: "data.url",
+        customHeaders: "",
+        customFields: "",
+        customUrlPrefix: "",
         githubOwner: "",
         githubRepo: "",
         githubBranch: "main",
@@ -148,6 +152,9 @@ function createMemoryBridge(): MdMasterBridge {
         customUploadUrl: "",
         customFieldName: "file",
         customUrlPath: "data.url",
+        customHeaders: "",
+        customFields: "",
+        customUrlPrefix: "",
         githubOwner: "",
         githubRepo: "",
         githubBranch: "main",
@@ -169,6 +176,7 @@ function createMemoryBridge(): MdMasterBridge {
     },
     exportHtml: async () => null,
     onWorkspaceChanged: () => () => undefined,
+    onOpenFile: () => () => undefined,
   };
 }
 

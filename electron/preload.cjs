@@ -54,4 +54,9 @@ contextBridge.exposeInMainWorld("mdmaster", {
     ipcRenderer.on("workspace:changed", listener);
     return () => ipcRenderer.removeListener("workspace:changed", listener);
   },
+  onOpenFile: (callback) => {
+    const listener = (_event, filePath) => callback(filePath);
+    ipcRenderer.on("app:open-file", listener);
+    return () => ipcRenderer.removeListener("app:open-file", listener);
+  },
 });

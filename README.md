@@ -8,9 +8,9 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `MDMaster-Setup-1.0.3.exe` | Windows 10 / 11（64 位）安装包，约 96 MB，自带 Electron 运行时，**目标机器不需要安装 Node.js** |
+| `MDMaster-Setup-1.0.4.exe` | Windows 10 / 11（64 位）安装包，约 96 MB，自带 Electron 运行时，**目标机器不需要安装 Node.js** |
 
-直接下载：<https://github.com/ylzjgit/MDmaster/releases/latest/download/MDMaster-Setup-1.0.3.exe>
+直接下载：<https://github.com/ylzjgit/MDmaster/releases/latest/download/MDMaster-Setup-1.0.4.exe>
 
 安装步骤：
 
@@ -26,6 +26,7 @@
 - **目录（TOC）**：标题自动生成右侧目录，滚动时高亮当前章节，点击跳转，可一键收起
 - **文件管理**：顶栏或侧栏「打开文件夹」选择工程目录；文件树支持新建文档 / 新建文件夹 / 重命名 / 删除（移入回收站）/ 拖拽移动 / 搜索过滤 / 右键菜单，外部改动自动刷新
 - **多标签 + 自动保存**：同时编辑多个文档；输入 700ms 后自动落盘，关窗时等待最后一次保存
+- **双击 .md 直接打开**：安装后 `.md` 文件关联到 MDMaster，双击（或把文件拖到程序图标上、`MDMaster.exe 文件.md`）即可打开该文档，所在目录自动成为工作区；程序已运行时再次双击会在原窗口的新标签里打开
 - **快捷键**：标题、加粗、斜体、删除线、行内代码、代码块、引用、列表、任务、表格、图片、分隔线、链接
 - **图片与图注**：单独成段的图片渲染为「图片 + 居中图注」（优先用 title，没有 title 时用描述），图注同样以行内样式输出，复制到公众号一样保留；句子中间的图片不加图注
 - **预览增强**：页内 `#锚点` 可跳转并同步编辑器光标；图片加载失败显示占位提示；图片、字体撑开布局后自动重算滚动锚点，联动不跑偏
@@ -73,7 +74,7 @@ npm start            # 用生产构建启动桌面应用
 | 方式 | 说明 |
 | --- | --- |
 | 公众号官方接口 | 用 AppID / AppSecret 换 access_token，调用 `media/uploadimg`，返回 `mmbiz.qpic.cn` 地址，只在你的公众号内可见，最稳妥 |
-| 自定义图床 | POST `multipart/form-data` 到你的接口，从返回 JSON 里按路径（默认 `data.url`）取图片地址 |
+| 自定义图床 | POST `multipart/form-data` 到你的接口，从返回 JSON 里按路径（默认 `data.url`）取图片地址；可另配请求头（每行 `Key: Value`，如 `Authorization: Bearer xxx`）、附加表单字段（每行 `key=value`）、地址前缀（返回相对地址时自动补全），接口直接返回纯文本地址时把路径填 `text` |
 | 不上传 | 保留本地相对路径，粘贴后需在微信编辑器里手动重传图片 |
 
 **公众号官方接口的前置条件**（缺一不可）：

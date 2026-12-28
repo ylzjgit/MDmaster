@@ -31,6 +31,20 @@ const ILLEGAL_NAME_CHARS = ["/", ":", "*", "?", '"', "<", ">", "|", BACKSLASH];
 
 const state = { root: "", watcher: null, win: null, logs: [] };
 
+/* 双击 .md 文件启动（或已运行时再次双击）：从命令行里取出要打开的文档路径 */
+const MD_ARG_RE = /\.(md|markdown|mdx)$/i;
+
+function fileFromArgv(argv) {
+  const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
+  for (const arg of args) {
+    if (!arg || arg.startsWith("-")) continue;
+    if (MD_ARG_RE.test(arg)) return path.resolve(arg);
+  }
+  return null;
+}
+
+const INITIAL_FILE = fileFromArgv(process.argv);
+
 // 冒烟测试使用独立 userData，避免污染用户真实设置
 if (SMOKE_OUT) {
   try {
@@ -52,6 +66,9 @@ const SETTINGS_DEFAULTS = {
   customUploadUrl: "",
   customFieldName: "file",
   customUrlPath: "data.url",
+  customHeaders: "",
+  customFields: "",
+  customUrlPrefix: "",
   githubOwner: "",
   githubRepo: "",
   githubBranch: "main",
@@ -203,24 +220,83 @@ async function uploadToWechat(buffer, fileName, mime) {
   return json.url;
 }
 
-async function uploadToCustom(buffer, fileName, mime) {
-  if (!settings.customUploadUrl) throw new Error("未配置自定义图床地址");
-  const form = new FormData();
-  form.append(settings.customFieldName || "file", new Blob([buffer], { type: mime }), fileName);
-  const response = await fetch(settings.customUploadUrl, { method: "POST", body: form });
-  const text = await response.text();
-  let json = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error("图床返回的不是 JSON：" + text.slice(0, 120));
+function parseKeyValueLines(text, separator) {
+  const out = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const index = trimmed.indexOf(separator);
+    if (index <= 0) continue;
+    out.push([trimmed.slice(0, index).trim(), trimmed.slice(index + 1).trim()]);
   }
-  const value = String(settings.customUrlPath || "data.url")
-    .split(".")
-    .filter(Boolean)
-    .reduce((acc, key) => (acc == null ? acc : acc[key]), json);
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error("未能从图床返回结果中取到图片地址，请检查 JSON 路径");
+  return out;
+}
+
+/**
+ * 通用自定义图床：multipart/form-data POST，支持附加表单字段、鉴权头、
+ * JSON 路径取值（填 text 表示接口直接返回纯文本地址）、相对地址补前缀。
+ */
+async function uploadToCustom(buffer, fileName, mime) {
+  const url = String(settings.customUploadUrl || "").trim();
+  if (!url) throw new Error("未配置自定义图床地址");
+
+  const form = new FormData();
+  for (const [key, value] of parseKeyValueLines(settings.customFields, "=")) {
+    form.append(key, value);
+  }
+  form.append(settings.customFieldName || "file", new Blob([buffer], { type: mime }), fileName);
+
+  const headers = {};
+  for (const [key, value] of parseKeyValueLines(settings.customHeaders, ":")) {
+    headers[key] = value;
+  }
+
+  let response;
+  try {
+    response = await fetch(url, { method: "POST", headers, body: form, signal: AbortSignal.timeout(60000) });
+  } catch (error) {
+    throw new Error("图床请求失败：" + String((error && error.message) || error) + "（检查地址是否可达、是否被墙）");
+  }
+
+  const text = await response.text();
+  const snippet = text.replace(/\s+/g, " ").slice(0, 200);
+  if (!response.ok) {
+    const hint =
+      response.status === 401 || response.status === 403
+        ? "（鉴权失败，检查「请求头」里的 Token）"
+        : response.status === 400
+          ? "（参数不对，检查「文件字段名」与「附加表单字段」）"
+          : "";
+    throw new Error("图床返回 " + response.status + hint + "：" + snippet);
+  }
+
+  const path = String(settings.customUrlPath || "").trim();
+  let value = "";
+  if (!path || path === "text" || path === "-") {
+    value = text.trim();
+  } else {
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error("图床返回的不是 JSON，若接口直接返回图片地址请把「返回 JSON 路径」填 text：" + snippet);
+    }
+    const picked = path
+      .split(".")
+      .filter(Boolean)
+      .reduce((acc, key) => (acc == null ? acc : acc[key]), json);
+    value = typeof picked === "string" ? picked : "";
+  }
+
+  if (!value) {
+    throw new Error("未能从返回结果中取到图片地址，请检查「返回 JSON 路径」：" + snippet);
+  }
+  const prefix = String(settings.customUrlPrefix || "").trim();
+  if (prefix && !/^https?:\/\//i.test(value)) {
+    value = prefix.replace(/\/+$/, "") + "/" + value.replace(/^\/+/, "");
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    throw new Error("图床返回的不是公网 URL：" + value + "（可填写「地址前缀」自动补全）");
   }
   return value;
 }
@@ -444,6 +520,7 @@ function registerIpc() {
     smokeRoot: SMOKE_ROOT,
     smokeFile: SMOKE_FILE,
     root: state.root,
+    initialFile: INITIAL_FILE,
   }));
 
   ipcMain.handle("workspace:open", async () => {
@@ -735,7 +812,8 @@ function createWindow() {
     if (state.win === win) state.win = null;
   });
 
-  if (process.env.MDMaster_DEBUG_IMAGES) runImageDebug(win);
+  if (process.env.MDMaster_DEBUG_SCRIPT) runDebugScript(win);
+  else if (process.env.MDMaster_DEBUG_IMAGES) runImageDebug(win);
   else if (SHOTS_DIR) runShots(win);
   else if (SMOKE_OUT) runSmoke();
 
@@ -906,6 +984,29 @@ async function resolveImagePath(docPath, src) {
   }
   await logImageError({ stage: "resolve", src: raw, docPath: docPath || "", root: state.root || "", candidates });
   return null;
+}
+
+/* 通用调试钩子：在渲染进程执行指定脚本文件，把返回值写成 JSON（MDMaster_DEBUG_SCRIPT=<脚本>，可选 MDMaster_DEBUG_RESULT=<输出>） */
+async function runDebugScript(win) {
+  const scriptPath = path.resolve(process.env.MDMaster_DEBUG_SCRIPT);
+  const outPath = process.env.MDMaster_DEBUG_RESULT
+    ? path.resolve(process.env.MDMaster_DEBUG_RESULT)
+    : scriptPath.replace(/\.js$/, "") + ".result.json";
+  await delay(Number(process.env.MDMaster_SMOKE_WAIT || 5000));
+  try {
+    const source = await fs.readFile(scriptPath, "utf8");
+    const value = await win.webContents.executeJavaScript("(async () => {\n" + source + "\n})()");
+    await fs.mkdir(path.dirname(outPath), { recursive: true });
+    await fs.writeFile(outPath, JSON.stringify({ ok: true, value }, null, 2), "utf8");
+  } catch (error) {
+    try {
+      await fs.writeFile(outPath, JSON.stringify({ ok: false, error: String((error && error.stack) || error) }, null, 2), "utf8");
+    } catch {
+      /* ignore */
+    }
+  } finally {
+    app.exit(0);
+  }
 }
 
 /* 图片诊断：逐张检查预览区图片的加载状态与 mdlocal 协议响应（MDMaster_DEBUG_IMAGES=<报告路径>） */
@@ -1421,10 +1522,12 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     if (state.win) {
       if (state.win.isMinimized()) state.win.restore();
       state.win.focus();
+      const file = fileFromArgv(argv);
+      if (file) state.win.webContents.send("app:open-file", file);
     }
   });
 
